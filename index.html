@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <!-- 아이폰 홈 화면 추가 시 전체 화면 앱처럼 실행되도록 설정 -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="37식 체크">
+    <title>37식 정산 주기 식사 체크</title>
+    <!-- Tailwind CSS 로드 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Noto Sans KR & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans KR"', 'Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#f0fdf4',
+                            100: '#dcfce7',
+                            500: '#22c55e',
+                            600: '#16a34a',
+                            700: '#15803d',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        * {
+            -webkit-tap-highlight-color: transparent;
+        }
+        body {
+            background-color: #f1f5f9;
+        }
+        @keyframes pop {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.15); }
+            100% { transform: scale(1); }
+        }
+        .animate-pop {
+            animation: pop 0.22s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        /* 토스트 알림 애니메이션 */
+        @keyframes slideDown {
+            0% { transform: translate(-50%, -20px); opacity: 0; }
+            100% { transform: translate(-50%, 0); opacity: 1; }
+        }
+        .toast-enter {
+            animation: slideDown 0.25s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col items-center pb-10">
+
+    <!-- 커스텀 토스트 메시지 (alert 대체) -->
+    <div id="toastContainer" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-11/12 max-w-sm pointer-events-none hidden">
+        <div id="toastBox" class="bg-slate-900/95 text-white px-4 py-3.5 rounded-2xl shadow-xl border border-slate-700 flex items-center gap-3 toast-enter">
+            <span id="toastIcon" class="text-xl shrink-0">⚠️</span>
+            <div class="text-xs leading-relaxed">
+                <p id="toastTitle" class="font-bold text-amber-300 text-sm">37식 한도 도달</p>
+                <p id="toastMessage" class="text-slate-200 mt-0.5">이번 정산 주기(21일~20일)의 최대 37식을 모두 사용했습니다.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 앱 메인 컨테이너 -->
+    <div class="w-full max-w-md bg-white min-h-screen sm:min-h-0 sm:my-6 sm:rounded-3xl sm:shadow-xl sm:border sm:border-slate-200/80 flex flex-col overflow-hidden">
+
+        <!-- 상단 헤더: 정산 주기 네비게이션 -->
+        <header class="bg-white px-5 pt-5 pb-4 border-b border-slate-100 sticky top-0 z-20">
+            <div class="flex items-center justify-between mb-3">
+                <div>
+                    <span class="text-[11px] font-bold tracking-wide text-brand-700 bg-brand-100/80 px-2.5 py-0.5 rounded-full">
+                        매월 21일 ~ 익월 20일 정산
+                    </span>
+                    <h1 class="text-lg font-bold text-slate-900 mt-1">37식 식수 체크</h1>
+                </div>
+                <button id="todayBtn" onclick="goToToday()" class="text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-xl transition active:scale-95">
+                    오늘로 이동
+                </button>
+            </div>
+
+            <!-- 정산 주기(Cycle) 이동 바 -->
+            <div class="flex items-center justify-between bg-slate-900 text-white px-2 py-2 rounded-2xl shadow-sm">
+                <button onclick="changeCycle(-1)" aria-label="이전 정산 주기" class="p-2 rounded-xl hover:bg-slate-800 text-slate-300 hover:text-white transition active:scale-90">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+                    </svg>
+                </button>
+
+                <div class="text-center">
+                    <div id="cycleRangeText" class="text-sm font-bold tracking-tight">2026.11.21 ~ 2026.12.20</div>
+                    <div id="cycleBadgeText" class="text-[11px] text-brand-400 font-medium mt-0.5">현재 정산 주기</div>
+                </div>
+
+                <button onclick="changeCycle(1)" aria-label="다음 정산 주기" class="p-2 rounded-xl hover:bg-slate-800 text-slate-300 hover:text-white transition active:scale-90">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+                    </svg>
+                </button>
+            </div>
+        </header>
+
+        <!-- 메인 콘텐츠 영역 -->
+        <main class="flex-1 px-5 py-4 space-y-4">
+
+            <!-- 37식 한도 대시보드 카드 -->
+            <section id="quotaCard" class="bg-gradient-to-br from-slate-50 to-slate-100/80 rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+                <div class="flex items-end justify-between mb-2">
+                    <div>
+                        <span class="text-xs font-semibold text-slate-500">이번 주기 누적 식수</span>
+                        <div class="flex items-baseline gap-1.5 mt-0.5">
+                            <span id="usedMealsCount" class="text-3xl font-extrabold text-slate-900">0</span>
+                            <span class="text-sm font-bold text-slate-400">/ 37식</span>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <span class="text-xs font-medium text-slate-500 block">잔여 식수</span>
+                        <span id="remainingMealsBadge" class="inline-block mt-0.5 text-sm font-bold text-brand-700 bg-brand-100 px-2.5 py-0.5 rounded-lg">
+                            잔여 37식
+                        </span>
+                    </div>
+                </div>
+
+                <!-- 37식 진행률 바 -->
+                <div class="w-full bg-slate-200/90 h-3 rounded-full overflow-hidden mt-2.5">
+                    <div id="quotaProgressBar" class="bg-brand-500 h-full rounded-full transition-all duration-300 ease-out" style="width: 0%"></div>
+                </div>
+
+                <!-- 초과 허용 스위치 & 안내 문구 -->
+                <div class="flex items-center justify-between mt-3 pt-2.5 border-t border-slate-200/70">
+                    <p id="quotaStatusMsg" class="text-xs text-slate-500 font-medium">37식 한도 내에서 자유롭게 체크하세요.</p>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer select-none shrink-0 ml-2">
+                        <input type="checkbox" id="allowExceedToggle" onchange="toggleAllowExceed(this.checked)" class="sr-only peer">
+                        <div class="w-8 h-4.5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-3.5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3.5 after:w-3.5 after:transition-all relative peer-checked:bg-amber-500"></div>
+                        <span class="text-[11px] font-semibold text-slate-600">초과 허용</span>
+                    </label>
+                </div>
+            </section>
+
+            <!-- 주기 전체 날짜 그리드 (전달 21일 ~ 이번달 20일) -->
+            <section class="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-xs">
+                <div class="flex items-center justify-between mb-2.5 px-0.5">
+                    <span class="text-xs font-bold text-slate-700">주기 내 날짜별 기록 현황</span>
+                    <div class="flex items-center gap-2 text-[10px] text-slate-500">
+                        <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-brand-200 inline-block"></i>1~2식</span>
+                        <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-brand-500 inline-block"></i>3식</span>
+                    </div>
+                </div>
+                <!-- 7열 달력형 그리드 -->
+                <div class="grid grid-cols-7 gap-1 text-center mb-1">
+                    <span class="text-[10px] font-semibold text-rose-400">일</span>
+                    <span class="text-[10px] font-semibold text-slate-400">월</span>
+                    <span class="text-[10px] font-semibold text-slate-400">화</span>
+                    <span class="text-[10px] font-semibold text-slate-400">수</span>
+                    <span class="text-[10px] font-semibold text-slate-400">목</span>
+                    <span class="text-[10px] font-semibold text-slate-400">금</span>
+                    <span class="text-[10px] font-semibold text-sky-400">토</span>
+                </div>
+                <div id="cycleCalendarGrid" class="grid grid-cols-7 gap-1">
+                    <!-- JS로 동적 렌더링 (21일 ~ 20일) -->
+                </div>
+            </section>
+
+            <!-- 선택된 날짜 상세 네비게이션 -->
+            <section class="flex items-center justify-between bg-slate-50 px-2 py-2 rounded-2xl border border-slate-200/70">
+                <button onclick="changeSelectedDay(-1)" aria-label="이전 날짜" class="p-2 rounded-xl hover:bg-white hover:shadow-xs text-slate-600 transition active:scale-90">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+                    </svg>
+                </button>
+
+                <div class="text-center">
+                    <span id="selectedDateText" class="text-base font-bold text-slate-900">12월 1일 (화)</span>
+                    <span id="selectedDateSub" class="ml-1.5 text-xs font-bold text-brand-600">오늘</span>
+                </div>
+
+                <button onclick="changeSelectedDay(1)" aria-label="다음 날짜" class="p-2 rounded-xl hover:bg-white hover:shadow-xs text-slate-600 transition active:scale-90">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+                    </svg>
+                </button>
+            </section>
+
+            <!-- 아침 / 점심 / 저녁 체크 카드 리스트 -->
+            <section class="space-y-2.5">
+                <!-- 아침 -->
+                <div id="card-breakfast" class="rounded-2xl border-2 border-slate-100 bg-white p-3.5 transition-all duration-200 shadow-xs">
+                    <div class="flex items-center justify-between cursor-pointer select-none" onclick="toggleMeal('breakfast')">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-xl bg-amber-50 text-amber-500 flex items-center justify-center text-lg">🌅</div>
+                            <div>
+                                <h2 class="font-bold text-slate-800 text-sm">아침 식사</h2>
+                                <p id="sub-breakfast" class="text-xs text-slate-400">터치하여 1식 체크</p>
+                            </div>
+                        </div>
+                        <button type="button" id="check-breakfast" class="w-8 h-8 rounded-full border-2 border-slate-200 flex items-center justify-center transition-all">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-white hidden" viewBox="0 0 20 20" fill="currentColor">
+                                <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
+                            </svg>
+                        </button>
+                    </div>
+                    <div class="mt-2.5 pt-2.5 border-t border-slate-100">
+                        <input type="text" id="memo-breakfast" oninput="saveMealMemo('breakfast', this.value)" placeholder="아침 메뉴 메모 (선택)" 
+                               class="w-full text-xs bg-slate-50 text-slate-700 placeholder-slate-400 px-3 py-2 rounded-xl border border-transparent focus:border-brand-500 focus:bg-white focus:outline-none transition">
+                    </div>
+                </div>
+
+                <!-- 점심 -->
+                <div id="card-lunch" class="rounded-2xl border-2 border-slate-100 bg-white p-3.5 transition-all duration-200 shadow-xs">
+                    <div class="flex items-center justify-between cursor-pointer select-none" onclick="toggleMeal('lunch')">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-xl bg-sky-50 text-sky-500 flex items-center justify-center text-lg">☀️</div>
+                            <div>
+                                <h2 class="font-bold text-slate-800 text-sm">점심 식사</h2>
+                                <p id="sub-lunch" class="text-xs text-slate-400">터치하여 1식 체크</p>
+                            </div>
+                        </div>
+                        <button type="button" id="check-lunch" class="w-8 h-8 rounded-full border-2 border-slate-200 flex items-center justify-center transition-all">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-white hidden" viewBox="0 0 20 20" fill="currentColor">
+                                <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
+                            </svg>
+                        </button>
+                    </div>
+                    <div class="mt-2.5 pt-2.5 border-t border-slate-100">
+                        <input type="text" id="memo-lunch" oninput="saveMealMemo('lunch', this.value)" placeholder="점심 메뉴 메모 (선택)" 
+                               class="w-full text-xs bg-slate-50 text-slate-700 placeholder-slate-400 px-3 py-2 rounded-xl border border-transparent focus:border-brand-500 focus:bg-white focus:outline-none transition">
+                    </div>
+                </div>
+
+                <!-- 저녁 -->
+                <div id="card-dinner" class="rounded-2xl border-2 border-slate-100 bg-white p-3.5 transition-all duration-200 shadow-xs">
+                    <div class="flex items-center justify-between cursor-pointer select-none" onclick="toggleMeal('dinner')">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-500 flex items-center justify-center text-lg">🌙</div>
+                            <div>
+                                <h2 class="font-bold text-slate-800 text-sm">저녁 식사</h2>
+                                <p id="sub-dinner" class="text-xs text-slate-400">터치하여 1식 체크</p>
+                            </div>
+                        </div>
+                        <button type="button" id="check-dinner" class="w-8 h-8 rounded-full border-2 border-slate-200 flex items-center justify-center transition-all">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-white hidden" viewBox="0 0 20 20" fill="currentColor">
+                                <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
+                            </svg>
+                        </button>
+                    </div>
+                    <div class="mt-2.5 pt-2.5 border-t border-slate-100">
+                        <input type="text" id="memo-dinner" oninput="saveMealMemo('dinner', this.value)" placeholder="저녁 메뉴 메모 (선택)" 
+                               class="w-full text-xs bg-slate-50 text-slate-700 placeholder-slate-400 px-3 py-2 rounded-xl border border-transparent focus:border-brand-500 focus:bg-white focus:outline-none transition">
+                    </div>
+                </div>
+            </section>
+
+            <!-- 하루 전체 메모 섹션 -->
+            <section class="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-xs">
+                <div class="flex items-center justify-between mb-2">
+                    <label for="dailyNote" class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                        <span>📝</span> 일자별 특이사항 메모
+                    </label>
+                    <span id="saveIndicator" class="text-[11px] text-brand-600 font-medium transition-opacity opacity-0">자동 저장됨</span>
+                </div>
+                <textarea id="dailyNote" rows="2" oninput="saveDailyNote(this.value)" placeholder="외식, 결식 사유, 식권 사용 내역 등을 자유롭게 기록하세요." 
+                          class="w-full text-xs bg-slate-50 text-slate-700 placeholder-slate-400 p-3 rounded-xl border border-transparent focus:border-brand-500 focus:bg-white focus:outline-none transition resize-none"></textarea>
+            </section>
+
+        </main>
+
+        <!-- 하단 푸터 -->
+        <footer class="px-5 py-3.5 text-center border-t border-slate-100 bg-slate-50/60">
+            <p class="text-[11px] text-slate-400">전달 21일 ~ 이번 달 20일 기준 최대 37식 자동 합산</p>
+        </footer>
+    </div>
+
+    <script>
+        // ==========================================
+        // 상수 및 상태 변수
+        // ==========================================
+        const STORAGE_PREFIX = 'meal_cycle37_v1_';
+        const SETTINGS_KEY = 'meal_cycle37_settings_v1';
+        const MAX_MEALS_QUOTA = 37;
+        const MEALS = ['breakfast', 'lunch', 'dinner'];
+        const DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
+
+        let selectedDate = getCleanDate(new Date());
+        let activeCycle = getCycleForDate(selectedDate);
+        let allowExceed = false;
+        let toastTimer = null;
+        let saveTimer = null;
+
+        // ==========================================
+        // 날짜 및 정산 주기(21일 ~ 익월 20일) 계산 로직
+        // ==========================================
+
+        /**
+         * 시/분/초 제거한 순수 날짜 반환
+         */
+        function getCleanDate(date) {
+            return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+        }
+
+        /**
+         * 'YYYY-MM-DD' 형식 키 반환
+         */
+        function formatDateKey(date) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        /**
+         * 특정 날짜가 속한 정산 주기 계산
+         * 규칙:
+         * - 1일 ~ 20일: 전달 21일 ~ 이번달 20일
+         * - 21일 ~ 말일: 이번달 21일 ~ 다음달 20일
+         * 반환값: { year, month, startDate, endDate } (여기서 year, month는 종료일(20일)이 속한 연/월 기준)
+         */
+        function getCycleForDate(date) {
+            const d = getCleanDate(date);
+            let endYear = d.getFullYear();
+            let endMonth = d.getMonth(); // 0 ~ 11
+
+            if (d.getDate() >= 21) {
+                endMonth += 1;
+                if (endMonth > 11) {
+                    endMonth = 0;
+                    endYear += 1;
+                }
+            }
+            return createCycleObject(endYear, endMonth);
+        }
+
+        /**
+         * 종료월(endYear, endMonth) 기준으로 정산 주기 객체 생성
+         */
+        function createCycleObject(endYear, endMonth) {
+            // Date 생성자에서 month에 음수를 넣으면 자동으로 전년도 12월로 계산됨
+            const startDate = new Date(endYear, endMonth - 1, 21);
+            const endDate = new Date(endYear, endMonth, 20);
+            return {
+                endYear,
+                endMonth,
+                startDate,
+                endDate
+            };
+        }
+
+        /**
+         * 현재 정산 주기에 속하는 모든 Date 배열 생성 (21일 ~ 20일)
+         */
+        function getDatesInCycle(cycle) {
+            const dates = [];
+            let cursor = new Date(cycle.startDate);
+            while (cursor <= cycle.endDate) {
+                dates.push(new Date(cursor));
+                cursor.setDate(cursor.getDate() + 1);
+            }
+            return dates;
+        }
+
+        // ==========================================
+        // 로컬 스토리지 데이터 입출력
+        // ==========================================
+
+        function loadSettings() {
+            try {
+                const raw = localStorage.getItem(SETTINGS_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    allowExceed = Boolean(parsed.allowExceed);
+                }
+            } catch (e) {
+                console.error('설정 로드 오류:', e);
+            }
+            document.getElementById('allowExceedToggle').checked = allowExceed;
+        }
+
+        function toggleAllowExceed(checked) {
+            allowExceed = checked;
+            try {
+                localStorage.setItem(SETTINGS_KEY, JSON.stringify({ allowExceed }));
+            } catch (e) {
+                console.error('설정 저장 오류:', e);
+            }
+            renderAll();
+            if (checked) {
+                showToast('초과 허용 활성화', '37식을 초과하여도 추가로 체크할 수 있습니다.', '🔓');
+            }
+        }
+
+        function loadDayData(dateKey) {
+            try {
+                const raw = localStorage.getItem(STORAGE_PREFIX + dateKey);
+                if (raw) return JSON.parse(raw);
+            } catch (e) {
+                console.error('일별 데이터 로드 오류:', e);
+            }
+            return {
+                breakfast: { checked: false, memo: '' },
+                lunch: { checked: false, memo: '' },
+                dinner: { checked: false, memo: '' },
+                dailyNote: ''
+            };
+        }
+
+        function saveDayData(dateKey, data) {
+            try {
+                localStorage.setItem(STORAGE_PREFIX + dateKey, JSON.stringify(data));
+                triggerSaveIndicator();
+            } catch (e) {
+                console.error('일별 데이터 저장 오류:', e);
+            }
+        }
+
+        function triggerSaveIndicator() {
+            const el = document.getElementById('saveIndicator');
+            if (!el) return;
+            el.classList.remove('opacity-0');
+            clearTimeout(saveTimer);
+            saveTimer = setTimeout(() => el.classList.add('opacity-0'), 1200);
+        }
+
+        /**
+         * 현재 활성 주기(21일~20일) 내 총 체크된 식수 계산
+         */
+        function getTotalMealsInCycle(cycle) {
+            const dates = getDatesInCycle(cycle);
+            let total = 0;
+            dates.forEach(d => {
+                const data = loadDayData(formatDateKey(d));
+                MEALS.forEach(m => {
+                    if (data[m] && data[m].checked) total++;
+                });
+            });
+            return total;
+        }
+
+        // ==========================================
+        // 토스트 알림 UI
+        // ==========================================
+
+        function showToast(title, message, icon = '⚠️') {
+            const container = document.getElementById('toastContainer');
+            const box = document.getElementById('toastBox');
+            document.getElementById('toastTitle').textContent = title;
+            document.getElementById('toastMessage').textContent = message;
+            document.getElementById('toastIcon').textContent = icon;
+
+            container.classList.remove('hidden');
+            box.classList.remove('toast-enter');
+            void box.offsetWidth;
+            box.classList.add('toast-enter');
+
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                container.classList.add('hidden');
+            }, 3000);
+        }
+
+        // ==========================================
+        // 사용자 인터랙션 핸들러
+        // ==========================================
+
+        /**
+         * 식사 체크 토글 (37식 한도 검증 포함)
+         */
+        function toggleMeal(mealType) {
+            const key = formatDateKey(selectedDate);
+            const data = loadDayData(key);
+            const willCheck = !data[mealType].checked;
+
+            // 새롭게 체크하려는 경우 37식 한도 검사
+            if (willCheck) {
+                const currentTotal = getTotalMealsInCycle(activeCycle);
+                if (currentTotal >= MAX_MEALS_QUOTA && !allowExceed) {
+                    showToast(
+                        '37식 한도에 도달했습니다!',
+                        '이번 정산 주기(21일~20일)의 37식을 모두 채웠습니다. 더 체크하려면 상단 "초과 허용"을 켜주세요.',
+                        '🚫'
+                    );
+                    return;
+                }
+            }
+
+            data[mealType].checked = willCheck;
+            saveDayData(key, data);
+
+            renderAll();
+
+            // 체크 완료 시 팝 애니메이션 및 37식 달성 축하 안내
+            if (willCheck) {
+                const btn = document.getElementById(`check-${mealType}`);
+                btn.classList.remove('animate-pop');
+                void btn.offsetWidth;
+                btn.classList.add('animate-pop');
+
+                const newTotal = getTotalMealsInCycle(activeCycle);
+                if (newTotal === MAX_MEALS_QUOTA) {
+                    showToast(
+                        '이번 주기 37식 달성 완료!',
+                        '정산 주기의 37식을 정확히 모두 채우셨습니다.',
+                        '🎉'
+                    );
+                }
+            }
+        }
+
+        function saveMealMemo(mealType, value) {
+            const key = formatDateKey(selectedDate);
+            const data = loadDayData(key);
+            data[mealType].memo = value;
+            saveDayData(key, data);
+        }
+
+        function saveDailyNote(value) {
+            const key = formatDateKey(selectedDate);
+            const data = loadDayData(key);
+            data.dailyNote = value;
+            saveDayData(key, data);
+        }
+
+        /**
+         * 이전/다음 정산 주기로 이동
+         */
+        function changeCycle(offset) {
+            const nextMonthDate = new Date(activeCycle.endYear, activeCycle.endMonth + offset, 20);
+            activeCycle = createCycleObject(nextMonthDate.getFullYear(), nextMonthDate.getMonth());
+
+            // 오늘이 새 주기에 포함되면 오늘 선택, 아니면 해당 주기의 시작일(21일) 선택
+            const today = getCleanDate(new Date());
+            if (today >= activeCycle.startDate && today <= activeCycle.endDate) {
+                selectedDate = today;
+            } else {
+                selectedDate = new Date(activeCycle.startDate);
+            }
+            renderAll();
+        }
+
+        /**
+         * 선택된 날짜 하루씩 이동 (주기를 벗어나면 주기도 자동 전환)
+         */
+        function changeSelectedDay(offset) {
+            selectedDate = new Date(
+                selectedDate.getFullYear(),
+                selectedDate.getMonth(),
+                selectedDate.getDate() + offset
+            );
+            activeCycle = getCycleForDate(selectedDate);
+            renderAll();
+        }
+
+        /**
+         * 캘린더 그리드에서 특정 날짜 선택
+         */
+        function selectSpecificDate(year, month, day) {
+            selectedDate = new Date(year, month, day);
+            activeCycle = getCycleForDate(selectedDate);
+            renderAll();
+        }
+
+        /**
+         * 오늘 날짜 및 현재 주기로 즉시 복귀
+         */
+        function goToToday() {
+            selectedDate = getCleanDate(new Date());
+            activeCycle = getCycleForDate(selectedDate);
+            renderAll();
+        }
+
+        // ==========================================
+        // UI 렌더링 함수
+        // ==========================================
+
+        /**
+         * 상단 정산 주기 헤더 및 37식 대시보드 렌더링
+         */
+        function renderCycleDashboard() {
+            const s = activeCycle.startDate;
+            const e = activeCycle.endDate;
+
+            const startStr = `${s.getFullYear()}.${String(s.getMonth() + 1).padStart(2, '0')}.${String(s.getDate()).padStart(2, '0')}`;
+            const endStr = `${e.getFullYear()}.${String(e.getMonth() + 1).padStart(2, '0')}.${String(e.getDate()).padStart(2, '0')}`;
+            document.getElementById('cycleRangeText').textContent = `${startStr} ~ ${endStr}`;
+
+            const today = getCleanDate(new Date());
+            const currentRealCycle = getCycleForDate(today);
+            const cycleBadge = document.getElementById('cycleBadgeText');
+            const todayBtn = document.getElementById('todayBtn');
+
+            const isCurrentCycle = (
+                activeCycle.endYear === currentRealCycle.endYear &&
+                activeCycle.endMonth === currentRealCycle.endMonth
+            );
+
+            if (isCurrentCycle) {
+                cycleBadge.textContent = `${activeCycle.endMonth + 1}월 정산 주기 (진행 중)`;
+                cycleBadge.className = 'text-[11px] text-brand-400 font-semibold mt-0.5';
+            } else {
+                cycleBadge.textContent = `${activeCycle.endYear}년 ${activeCycle.endMonth + 1}월 정산 주기`;
+                cycleBadge.className = 'text-[11px] text-slate-400 font-medium mt-0.5';
+            }
+
+            // 오늘 날짜가 선택되어 있으면 '오늘로 이동' 버튼 숨김
+            if (formatDateKey(selectedDate) === formatDateKey(today)) {
+                todayBtn.classList.add('hidden');
+            } else {
+                todayBtn.classList.remove('hidden');
+            }
+
+            // 37식 합산 및 잔여 식수 계산
+            const used = getTotalMealsInCycle(activeCycle);
+            const remaining = MAX_MEALS_QUOTA - used;
+
+            document.getElementById('usedMealsCount').textContent = used;
+
+            const badge = document.getElementById('remainingMealsBadge');
+            const bar = document.getElementById('quotaProgressBar');
+            const statusMsg = document.getElementById('quotaStatusMsg');
+
+            const percent = Math.min(100, Math.round((used / MAX_MEALS_QUOTA) * 100));
+            bar.style.width = `${percent}%`;
+
+            if (used < MAX_MEALS_QUOTA) {
+                badge.textContent = `잔여 ${remaining}식`;
+                badge.className = 'inline-block mt-0.5 text-sm font-bold text-brand-700 bg-brand-100 px-2.5 py-0.5 rounded-lg';
+                bar.className = 'bg-brand-500 h-full rounded-full transition-all duration-300 ease-out';
+                statusMsg.textContent = `최대 37식 중 ${remaining}식 더 체크할 수 있습니다.`;
+                statusMsg.className = 'text-xs text-slate-500 font-medium';
+            } else if (used === MAX_MEALS_QUOTA) {
+                badge.textContent = '잔여 0식 (한도 도달)';
+                badge.className = 'inline-block mt-0.5 text-sm font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-lg';
+                bar.className = 'bg-amber-500 h-full rounded-full transition-all duration-300 ease-out';
+                statusMsg.textContent = '이번 주기 37식을 모두 채웠습니다!';
+                statusMsg.className = 'text-xs text-amber-700 font-bold';
+            } else {
+                const over = used - MAX_MEALS_QUOTA;
+                badge.textContent = `${over}식 초과됨`;
+                badge.className = 'inline-block mt-0.5 text-sm font-bold text-rose-700 bg-rose-100 px-2.5 py-0.5 rounded-lg';
+                bar.className = 'bg-rose-500 h-full rounded-full transition-all duration-300 ease-out';
+                statusMsg.textContent = `37식 기준보다 ${over}식 초과 기록되었습니다.`;
+                statusMsg.className = 'text-xs text-rose-600 font-bold';
+            }
+        }
+
+        /**
+         * 정산 주기 전체(21일~20일) 미니 캘린더 그리드 렌더링
+         */
+        function renderCycleCalendarGrid() {
+            const grid = document.getElementById('cycleCalendarGrid');
+            grid.innerHTML = '';
+
+            const dates = getDatesInCycle(activeCycle);
+            const todayKey = formatDateKey(getCleanDate(new Date()));
+            const selectedKey = formatDateKey(selectedDate);
+
+            // 시작일(21일)의 요일만큼 앞쪽 빈 칸 채우기
+            const firstDayOfWeek = dates[0].getDay();
+            for (let i = 0; i < firstDayOfWeek; i++) {
+                const emptyCell = document.createElement('div');
+                emptyCell.className = 'h-11';
+                grid.appendChild(emptyCell);
+            }
+
+            dates.forEach(d => {
+                const key = formatDateKey(d);
+                const data = loadDayData(key);
+                const count = MEALS.filter(m => data[m] && data[m].checked).length;
+
+                const isSelected = (key === selectedKey);
+                const isToday = (key === todayKey);
+                const dayNum = d.getDate();
+                const isMonthStart = (dayNum === 1 || dayNum === 21);
+
+                // 날짜 라벨 (21일 또는 1일에는 월 표시 추가)
+                const labelText = isMonthStart ? `${d.getMonth() + 1}/${dayNum}` : `${dayNum}`;
+
+                // 식수 점/배지 표시
+                let indicatorHtml = `<span class="h-1.5 w-1.5 rounded-full bg-transparent mt-0.5"></span>`;
+                if (count === 3) {
+                    indicatorHtml = `<span class="text-[9px] font-extrabold text-white bg-brand-500 px-1.5 rounded-full leading-tight mt-0.5">3</span>`;
+                } else if (count > 0) {
+                    indicatorHtml = `<span class="text-[9px] font-bold text-brand-700 bg-brand-100 px-1.5 rounded-full leading-tight mt-0.5">${count}</span>`;
+                }
+
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.onclick = () => selectSpecificDate(d.getFullYear(), d.getMonth(), d.getDate());
+                btn.className = `h-11 rounded-xl flex flex-col items-center justify-center transition active:scale-90 relative ${
+                    isSelected
+                        ? 'bg-slate-900 text-white shadow-sm ring-2 ring-slate-900'
+                        : isToday
+                            ? 'bg-brand-50 text-brand-800 ring-1 ring-brand-400'
+                            : 'hover:bg-slate-100 text-slate-700'
+                }`;
+
+                btn.innerHTML = `
+                    <span class="text-[11px] font-bold leading-none ${isMonthStart && !isSelected ? 'text-indigo-600' : ''}">${labelText}</span>
+                    ${indicatorHtml}
+                `;
+
+                grid.appendChild(btn);
+            });
+        }
+
+        /**
+         * 선택된 단일 날짜의 식사 카드 및 메모 렌더링
+         */
+        function renderSelectedDayDetail() {
+            const key = formatDateKey(selectedDate);
+            const data = loadDayData(key);
+            const today = getCleanDate(new Date());
+
+            const month = selectedDate.getMonth() + 1;
+            const day = selectedDate.getDate();
+            const dayName = DAY_NAMES[selectedDate.getDay()];
+            document.getElementById('selectedDateText').textContent = `${month}월 ${day}일 (${dayName})`;
+
+            const subEl = document.getElementById('selectedDateSub');
+            const diffDays = Math.round((selectedDate - today) / (1000 * 60 * 60 * 24));
+            if (diffDays === 0) {
+                subEl.textContent = '오늘';
+                subEl.className = 'ml-1.5 text-xs font-bold text-brand-600';
+            } else if (diffDays === -1) {
+                subEl.textContent = '어제';
+                subEl.className = 'ml-1.5 text-xs font-medium text-slate-500';
+            } else if (diffDays === 1) {
+                subEl.textContent = '내일';
+                subEl.className = 'ml-1.5 text-xs font-medium text-slate-500';
+            } else {
+                subEl.textContent = '';
+            }
+
+            MEALS.forEach(meal => {
+                const isChecked = Boolean(data[meal] && data[meal].checked);
+                const card = document.getElementById(`card-${meal}`);
+                const btn = document.getElementById(`check-${meal}`);
+                const icon = btn.querySelector('svg');
+                const subText = document.getElementById(`sub-${meal}`);
+                const memoInput = document.getElementById(`memo-${meal}`);
+
+                if (document.activeElement !== memoInput) {
+                    memoInput.value = (data[meal] && data[meal].memo) || '';
+                }
+
+                if (isChecked) {
+                    card.classList.remove('border-slate-100', 'bg-white');
+                    card.classList.add('border-brand-500', 'bg-brand-50/35');
+
+                    btn.classList.remove('border-slate-200', 'bg-white');
+                    btn.classList.add('border-brand-500', 'bg-brand-500');
+                    icon.classList.remove('hidden');
+
+                    subText.textContent = '체크 완료 (1식 반영됨)';
+                    subText.className = 'text-xs text-brand-600 font-semibold';
+                } else {
+                    card.classList.add('border-slate-100', 'bg-white');
+                    card.classList.remove('border-brand-500', 'bg-brand-50/35');
+
+                    btn.classList.add('border-slate-200', 'bg-white');
+                    btn.classList.remove('border-brand-500', 'bg-brand-500');
+                    icon.classList.add('hidden');
+
+                    subText.textContent = '터치하여 1식 체크';
+                    subText.className = 'text-xs text-slate-400';
+                }
+            });
+
+            const dailyNoteEl = document.getElementById('dailyNote');
+            if (document.activeElement !== dailyNoteEl) {
+                dailyNoteEl.value = data.dailyNote || '';
+            }
+        }
+
+        function renderAll() {
+            renderCycleDashboard();
+            renderCycleCalendarGrid();
+            renderSelectedDayDetail();
+        }
+
+        // 초기 실행
+        window.addEventListener('DOMContentLoaded', () => {
+            loadSettings();
+            renderAll();
+        });
+    </script>
+</body>
+</html>
